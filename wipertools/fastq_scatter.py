@@ -1,9 +1,13 @@
+import io
 import os
 import gzip
+import shutil
 import logging
 import argparse
 import subprocess
+from contextlib import contextmanager
 from enum import auto, Enum
+from itertools import islice
 from wipertools.wipertool_abstract import WiperTool
 
 
@@ -124,130 +128,95 @@ class SplitFastq(WiperTool):
 
     # Utility methods and properties
     @staticmethod
-    def line_count(file_path: str):
-        if file_path.endswith(".gz"):
-            with gzip.open(file_path, "rt", encoding="ISO-8859-1") as f:
-                return sum(1 for _ in f)
+    @contextmanager
+    def open_fastq(file_path: str, system_gzip: bool = False):
+        """Yields the binary content of a plain or gzipped FASTQ file."""
+        if not file_path.endswith((".fastq.gz", ".fq.gz")):
+            with open(file_path, "rb") as f:
+                yield f
+        elif system_gzip:
+            # Unlike the gzip module, "gzip -dc" returns what it can of a damaged file
+            with subprocess.Popen(["gzip", "-dc", file_path], stdout=subprocess.PIPE) as process:
+                yield process.stdout
+            if process.returncode != 0:
+                logging.warning(f"gzip exited with code {process.returncode} while reading {file_path}")
         else:
-            with open(file_path, "r", encoding="ISO-8859-1") as f:
-                return sum(1 for _ in f)
+            with gzip.open(file_path, "rb") as f:
+                yield f
+
+    @staticmethod
+    def open_chunk(file_path: str):
+        if file_path.endswith(".gz"):
+            # mtime=0 makes the output reproducible
+            return io.BufferedWriter(gzip.GzipFile(file_path, "wb", compresslevel=6, mtime=0))
+        return open(file_path, "wb")
+
+    @staticmethod
+    def line_count(file_path: str, system_gzip: bool = False):
+        with SplitFastq.open_fastq(file_path, system_gzip) as f:
+            return sum(1 for _ in f)
+
+    @staticmethod
+    def is_record_start(lines: list[bytes]) -> bool:
+        # A quality line may start with "@" too, but it is never followed, two lines below, by a "+" line
+        return len(lines) == 3 and lines[0].startswith(b"@") and lines[2].startswith(b"+")
+
+    @staticmethod
+    def write_chunks(file_path: str, chunk_names: list[str], system_gzip: bool = False):
+        """
+        Splits a FASTQ file into at most len(chunk_names) files, cutting only right before a record.
+        Lines are never dropped, added or modified, and no empty chunk is created.
+        """
+        records = (SplitFastq.line_count(file_path, system_gzip) + 3) // 4
+        lines_per_chunk = -(-records // len(chunk_names)) * 4
+
+        with SplitFastq.open_fastq(file_path, system_gzip) as f:
+            pending = list(islice(f, 3))  # lines read ahead, not yet written
+
+            for chunk_name in chunk_names[:-1]:
+                if not pending:
+                    break
+
+                with SplitFastq.open_chunk(chunk_name) as chunk:
+                    chunk.writelines(pending)
+                    chunk.writelines(islice(f, lines_per_chunk - len(pending)))
+
+                    # In a damaged file, records may not be aligned to 4 lines: move on to the next one
+                    pending = list(islice(f, 3))
+                    while pending and not SplitFastq.is_record_start(pending):
+                        chunk.write(pending.pop(0))
+                        pending.extend(islice(f, 1))
+
+            if pending:
+                with SplitFastq.open_chunk(chunk_names[-1]) as chunk:
+                    chunk.writelines(pending)
+                    shutil.copyfileobj(f, chunk)
 
     @staticmethod
     def split_on_unix(
         file_path: str, splits: int, prefix: str, suffix: str, ext: str, out_folder: str
     ):
         formatted_suffix = "_" + suffix if suffix else ""
+        gz = ".gz" if ext.endswith(".gz") else ""
+        chunk_names = [
+            f"{out_folder}/{prefix}_{split:03d}{formatted_suffix}.fastq{gz}"
+            for split in range(splits)
+        ]
 
-        if file_path.endswith(".fastq.gz") or file_path.endswith(".fq.gz"):
-            cmd_total_lines = f"gzip -dc {file_path} | wc -l"
-            process = subprocess.Popen(
-                cmd_total_lines,
-                shell=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-            stdout, stderr = process.communicate()
-
-            if process.returncode != 0:
-                logging.critical(f"Error calculating line count: {stderr.decode().strip()}")
-                raise RuntimeError(
-                    f"Error calculating line count: {stderr.decode().strip()}"
-                )
-
-            total_lines = int(stdout.strip())
-            # add 1 if the division produces a nonzero remainder. This has the benefit of not introducing floating-point
-            # imprecision, so it'll be correct in extreme cases where math.ceil produces the wrong answer.
-            lines_per_split = total_lines // splits + \
-                bool(total_lines % splits)
-
-            if ext == "fastq.gz" or ext == "fq.gz":
-                command = (
-                    f"gzip -dc {file_path} | "
-                    f"split -d -a3 -l {lines_per_split} --additional-suffix={
-                        formatted_suffix}.fastq "
-                    f"--filter='gzip > $FILE.gz' - {out_folder}/{prefix}_"
-                )
-            else:
-                command = (
-                    f"gzip -dc {file_path} | "
-                    f"split -d -a3 -l {lines_per_split} --additional-suffix={
-                        formatted_suffix}.fastq "
-                    f"- {out_folder}/{prefix}_"
-                )
-        else:
-            if ext == "fastq.gz" or ext == "fq.gz":
-                command = (
-                    f"split -d -a3 -n {splits} --additional-suffix={
-                        formatted_suffix}.fastq "
-                    f"--filter='gzip > $FILE.gz' {
-                        file_path} {out_folder}/{prefix}_"
-                )
-            else:
-                command = (
-                    f"split -d -a3 -n {splits} --additional-suffix={
-                        formatted_suffix}.fastq "
-                    f"{file_path} {out_folder}/{prefix}_"
-                )
-
-        try:
-            # Run the split command with shell=True due to the variable expansion.
-            process = subprocess.Popen(
-                command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-            )
-
-            # Wait for the command to complete and get output.
-            stdout, stderr = process.communicate()
-
-            if process.returncode == 0:
-                logging.info("Split operation completed successfully.")
-            else:
-                logging.critical(f"Error occurred: {stderr.decode()}")
-
-        except Exception as e:
-            logging.critical(f"Exception occurred: {e}")
+        SplitFastq.write_chunks(file_path, chunk_names, system_gzip=True)
+        logging.info("Split operation completed successfully.")
 
     @staticmethod
     def split_cross_platform(
         file_path: str, splits: int, prefix: str, suffix: str, ext: str, out_folder: str
     ):
         formatted_suffix = "_" + suffix if suffix else ""
-        rows = SplitFastq.line_count(file_path)
+        chunk_names = [
+            f"{out_folder}/{prefix}_{split}-of-{splits}{formatted_suffix}.{ext}"
+            for split in range(1, splits + 1)
+        ]
 
-        # add 1 if the division produces a nonzero remainder. This has the benefit of not introducing floating-point
-        # imprecision, so it'll be correct in extreme cases where math.ceil produces the wrong answer.
-        rows_per_file = rows // splits + bool(rows % splits)
-
-        with (
-            gzip.open(file_path, "rb")
-            if file_path.endswith(".fastq.gz") or file_path.endswith(".fq.gz")
-            else open(file_path, "r", encoding="ISO-8859-1")
-        ) as f:
-            for split in range(1, splits + 1):
-                split_file_name = (
-                    f"{out_folder}/{prefix}_{split}-of-{splits}{formatted_suffix}.{ext}"
-                )
-
-                with (
-                    open(split_file_name, "w")
-                    if ext == "fastq" or ext == "fq"
-                    else gzip.open(split_file_name, "wb") as split_file
-                ):
-                    i = 0
-                    while i < rows_per_file:
-                        line: str | bytes = f.readline()
-                        # Handle the data based on whether it's bytes or string
-                        if isinstance(line, bytes):  # Case for gzip input files
-                            # Convert bytes to string
-                            line = line.decode("ISO-8859-1")
-
-                        # Write as string for normal file, encode as bytes for gzip
-                        if isinstance(split_file, gzip.GzipFile):
-                            # Write as bytes
-                            split_file.write(line.encode("ISO-8859-1"))
-                        else:
-                            split_file.write(line)  # Write as a string
-                        i += 1
-
+        SplitFastq.write_chunks(file_path, chunk_names)
         logging.info("Split operation completed successfully.")
 
 
