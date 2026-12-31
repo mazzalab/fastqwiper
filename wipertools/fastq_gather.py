@@ -1,4 +1,5 @@
 import os
+import sys
 import gzip
 import logging
 import argparse
@@ -103,7 +104,7 @@ class GatherFastq(WiperTool):
 
         if not files:
             logging.critical(f"No files with prefix {prefix}.")
-            return
+            sys.exit(1)
 
         # Separate gzipped files from regular files
         gz_files = [f for f in files if f.endswith("fastq.gz") or f.endswith("fq.gz")]
@@ -122,6 +123,7 @@ class GatherFastq(WiperTool):
             logging.info("Files concatenated successfully.")
         except Exception as e:
             logging.critical(f"Error while concatenating files: {e}")
+            sys.exit(1)
 
     @staticmethod
     def __concat_unix(regular_files: str, gz_files: str, outfile: str):
@@ -136,7 +138,7 @@ class GatherFastq(WiperTool):
             stdout, stderr = process_regular.communicate()
 
             if process_regular.returncode != 0:
-                logging.critical(f"Error occurred: {stderr.decode()}")
+                raise RuntimeError(stderr.decode())
 
         if gz_files:
             process_gzip = subprocess.Popen(
@@ -149,7 +151,7 @@ class GatherFastq(WiperTool):
             stdout, stderr = process_gzip.communicate()
 
             if process_gzip.returncode != 0:
-                logging.critical(f"Error occurred: {stderr.decode()}")
+                raise RuntimeError(stderr.decode())
 
         if outfile.endswith(".gz"):
             uncompressed_file = outfile.removesuffix(".gz")
@@ -164,7 +166,7 @@ class GatherFastq(WiperTool):
             stdout, stderr = process_compress.communicate()
 
             if process_compress.returncode != 0:
-                logging.critical(f"Error occurred: {stderr.decode()}")
+                raise RuntimeError(stderr.decode())
 
     @staticmethod
     def __concat_cross_platform(regular_files, gz_files, outfile: str):

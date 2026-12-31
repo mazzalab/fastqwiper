@@ -1,5 +1,4 @@
 import gzip
-import re
 
 import pytest
 
@@ -25,8 +24,7 @@ def split(tmp_path, data: bytes, opsys: str, in_ext: str, out_ext: str, splits: 
 
     return [
         gzip.decompress(p.read_bytes()) if p.name.endswith(".gz") else p.read_bytes()
-        # by chunk number: "10-of-20" comes after "2-of-20"
-        for p in sorted(out.iterdir(), key=lambda p: int(re.search(r"_(\d+)", p.name)[1]))
+        for p in sorted(out.iterdir())  # the names must sort in chunk order
     ]
 
 

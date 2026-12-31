@@ -1,7 +1,7 @@
 {
-    "wipertools": "1.1.6",
-    "fastqwiper": "1.0.2",
+    "wipertools": "1.1.7",
+    "fastqwiper": "1.0.3",
     "fastqscatter": "1.0.4",
-    "fastqgather": "1.0.2",
-    "reportgather": "1.0.1"
+    "fastqgather": "1.0.3",
+    "reportgather": "1.0.2"
 }

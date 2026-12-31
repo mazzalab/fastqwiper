@@ -1,5 +1,6 @@
 import io
 import os
+import sys
 import gzip
 import shutil
 import logging
@@ -106,25 +107,32 @@ class SplitFastq(WiperTool):
         out_folder: str = argv.out_folder
         opsys: str = argv.os
 
-        try:
-            # Create the output directory if not existing
-            if not os.path.exists(out_folder):
-                os.mkdir(out_folder)
+        # Every failure exits with code 1, so that the caller does not take it for a success
+        if not os.path.isfile(fastq):
+            logging.critical(f"{fastq} does not exist or is not a file")
+            sys.exit(1)
 
-                if opsys == "cross_platform":
-                    self.split_cross_platform(
-                        fastq, splits, prefix, suffix, ext, out_folder
-                    )
-                else:
-                    self.split_on_unix(fastq, splits, prefix,
-                                       suffix, ext, out_folder)
+        if os.path.exists(out_folder):
+            logging.critical(f" The destination folder ({out_folder}) is not empty. Aborted!")
+            sys.exit(1)
+
+        try:
+            os.mkdir(out_folder)
+
+            if opsys == "cross_platform":
+                self.split_cross_platform(
+                    fastq, splits, prefix, suffix, ext, out_folder
+                )
             else:
-                logging.critical(f" The destination folder ({out_folder}) is not empty. Aborted!")
+                self.split_on_unix(fastq, splits, prefix,
+                                   suffix, ext, out_folder)
 
         except PermissionError:
             logging.critical(f"Permission denied: Unable to create '{out_folder}'.")
+            sys.exit(1)
         except Exception as e:
             logging.critical(f"An error occurred: {e}")
+            sys.exit(1)
 
     # Utility methods and properties
     @staticmethod
@@ -212,7 +220,8 @@ class SplitFastq(WiperTool):
     ):
         formatted_suffix = "_" + suffix if suffix else ""
         chunk_names = [
-            f"{out_folder}/{prefix}_{split}-of-{splits}{formatted_suffix}.{ext}"
+            # zero-padded, so that the names sort in chunk order also with 10 chunks or more
+            f"{out_folder}/{prefix}_{split:0{len(str(splits))}d}-of-{splits}{formatted_suffix}.{ext}"
             for split in range(1, splits + 1)
         ]
 

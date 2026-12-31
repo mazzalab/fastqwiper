@@ -1,10 +1,9 @@
 import argparse
-import json
-import os
 from wipertools.fastq_gather import GatherFastq
 from wipertools.fastq_wiper import FastqWiper
 from wipertools.fastq_scatter import SplitFastq
 from wipertools.report_gather import GatherReport
+from wipertools.wipertool_abstract import load_versions
 
 
 def main():
@@ -60,12 +59,7 @@ def main():
 
 
 def version():
-    versions_file_path = os.path.join(
-        os.path.dirname(os.path.dirname(__file__)), "versions.json"
-    )
-    with open(versions_file_path) as f:
-        config = json.load(f)
-        return config.get("wipertools", "")
+    return load_versions().get("wipertools", "")
 
 
 if __name__ == "__main__":
