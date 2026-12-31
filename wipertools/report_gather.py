@@ -67,29 +67,29 @@ class GatherReport(WiperTool):
 
             file_out.write(f"{TOTAL_LINES}: {final_report[TOTAL_LINES]}" + "\n")
             file_out.write(
-                f"{WELLFORMED}: {final_report[WELLFORMED]} ({round((final_report[WELLFORMED] / final_report[TOTAL_LINES]) * 100, 2)}%)"
+                f"{WELLFORMED}: {final_report[WELLFORMED]} ({round((final_report[WELLFORMED] / max(final_report[TOTAL_LINES], 1)) * 100, 2)}%)"
                 + "\n"
             )
             file_out.write(f"{CLEAN}: {final_report[CLEAN]}" + "\n")
             file_out.write(
-                f"{MISPLACED_HEADER}: {final_report[MISPLACED_HEADER]} ({round((final_report[MISPLACED_HEADER] / final_report[TOTAL_LINES]) * 100, 2)}%) of which {final_report[RECOVERED_HEADER]} fixed"
+                f"{MISPLACED_HEADER}: {final_report[MISPLACED_HEADER]} ({round((final_report[MISPLACED_HEADER] / max(final_report[TOTAL_LINES], 1)) * 100, 2)}%) of which {final_report[RECOVERED_HEADER]} fixed"
                 + "\n"
             )
             file_out.write(
-                f"{BAD_SEQ}: {final_report[BAD_SEQ]} ({round((final_report[BAD_SEQ] / final_report[TOTAL_LINES]) * 100, 2)}%)"
+                f"{BAD_SEQ}: {final_report[BAD_SEQ]} ({round((final_report[BAD_SEQ] / max(final_report[TOTAL_LINES], 1)) * 100, 2)}%)"
                 + "\n"
             )
             file_out.write(
-                f"{BAD_PLUS}: {final_report[BAD_PLUS]} ({round((final_report[BAD_PLUS] / final_report[TOTAL_LINES]) * 100, 2)}%)"
+                f"{BAD_PLUS}: {final_report[BAD_PLUS]} ({round((final_report[BAD_PLUS] / max(final_report[TOTAL_LINES], 1)) * 100, 2)}%)"
                 + "\n"
             )
             file_out.write(
-                f"{BAD_QUAL}: {final_report[BAD_QUAL]} ({round((final_report[BAD_QUAL] / final_report[TOTAL_LINES]) * 100, 2)}%)"
+                f"{BAD_QUAL}: {final_report[BAD_QUAL]} ({round((final_report[BAD_QUAL] / max(final_report[TOTAL_LINES], 1)) * 100, 2)}%)"
                 + "\n"
             )
             file_out.write(f"{LENGTH_SEQ_QUAL}: {final_report[LENGTH_SEQ_QUAL]}" + "\n")
             file_out.write(
-                f"{BLANKS}: {final_report[BLANKS]} ({round((final_report[BLANKS] / final_report[TOTAL_LINES]) * 100, 2)}%)"
+                f"{BLANKS}: {final_report[BLANKS]} ({round((final_report[BLANKS] / max(final_report[TOTAL_LINES], 1)) * 100, 2)}%)"
                 + "\n"
             )
         
