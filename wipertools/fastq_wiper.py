@@ -100,7 +100,7 @@ class FastqWiper(WiperTool):
             )
 
             # global variables anchor
-            global tot_lines, clean_reads, seq_len_neq_qual_len, blank
+            global tot_lines, blank, header_length
             # Allowed characters of the SEQ line
             reg: Pattern[str] = re.compile(f"^[{alphabet}]+$")
 
@@ -115,33 +115,23 @@ class FastqWiper(WiperTool):
 
                 # PROCESS THE HEADER LINE
                 header: str = self.check_header_line(line.rstrip())
-                if not header:
-                    continue
 
-                # PROCESS THE SEQ LINE
-                line = self.read_next_line(fin, log_frequency)
-                raw_seq: str = self.check_seq_line(line, reg)
-                if not raw_seq:
-                    continue
+                retried = False
+                while header:
+                    rejected: str = self.wipe_read(header, fin, fout, reg, log_frequency)
 
-                # PROCESS the + line
-                line = self.read_next_line(fin, log_frequency)
-                plus: str = self.check_plus_line(line)
-                if not plus:
-                    continue
+                    # A line read again as a header may not be one: do not let it guide the next rescues
+                    if retried and rejected:
+                        header_length = known_length
 
-                # PROCESS the QUAL line
-                line = self.read_next_line(fin, log_frequency)
-                qual: str = self.check_qual_line(line)
-                if not qual:
-                    continue
+                    # The line that made the read be discarded may be the header of the next one, for example
+                    # after a quality line starting with "@" was taken for a header: read it again as such
+                    if not (rejected.startswith("@") or ("@" in rejected and not rejected.isprintable())):
+                        break
 
-                # Eventually print to file
-                if len(raw_seq) == len(qual) and len(qual) != 0:
-                    self.print_read_to_file(header, raw_seq, plus, qual, fout)
-                    clean_reads += 1
-                else:
-                    seq_len_neq_qual_len += 1
+                    known_length = header_length
+                    retried = True
+                    header = self.check_header_line(rejected)
 
             fout.close()
             fin.close()
@@ -155,6 +145,42 @@ class FastqWiper(WiperTool):
                 self.print_report_to_screen()
 
     # Utility methods and properties
+    def wipe_read(
+        self, header: str, fin: TextIO, fout: TextIO, reg: Pattern[str], log_frequency: int
+    ) -> str:
+        """
+        Reads the three lines following a header and writes the read, if well-formed.
+        Returns the line that made the read be discarded, or an empty string.
+        """
+        global clean_reads, seq_len_neq_qual_len
+
+        # PROCESS THE SEQ LINE
+        line = self.read_next_line(fin, log_frequency)
+        raw_seq: str = self.check_seq_line(line, reg)
+        if not raw_seq:
+            return line
+
+        # PROCESS the + line
+        line = self.read_next_line(fin, log_frequency)
+        plus: str = self.check_plus_line(line)
+        if not plus:
+            return line
+
+        # PROCESS the QUAL line
+        line = self.read_next_line(fin, log_frequency)
+        qual: str = self.check_qual_line(line)
+        if not qual:
+            return line
+
+        # Eventually print to file
+        if len(raw_seq) == len(qual):
+            self.print_read_to_file(header, raw_seq, plus, qual, fout)
+            clean_reads += 1
+            return ""
+
+        seq_len_neq_qual_len += 1
+        return line
+
     def open_fastq_file(self, file_path: str) -> None | TextIO:
         fastq_file_handler = None
 
