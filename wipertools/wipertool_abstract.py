@@ -4,17 +4,24 @@ import json
 import os
 
 
+def load_versions() -> dict:
+    """Reads versions.json: from the package when installed, from the root of a source checkout otherwise."""
+    package = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(package, "versions.json")
+    if not os.path.isfile(path):
+        path = os.path.join(os.path.dirname(package), "versions.json")
+
+    with open(path) as f:
+        return json.load(f)
+
+
 class WiperTool(ABC):
     name: str
     config: dict
 
     def __init__(self, name):
         self.name = name
-
-        versions_file_path = os.path.join(os.path.dirname(
-            os.path.dirname(__file__)), 'versions.json')
-        with open(versions_file_path) as f:
-            self.config = json.load(f)
+        self.config = load_versions()
 
     @staticmethod
     def file_choices(choices: list[str], fname: str) -> str:

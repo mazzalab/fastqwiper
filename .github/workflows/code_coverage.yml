@@ -32,6 +32,13 @@ jobs:
         shell: bash -el {0}
         run: pytest --pyargs ./tests --cov-config=.coveragerc --cov=./wipertools --cov-report=xml
 
+      # an installed package, unlike a source checkout, must bring its own versions.json
+      - name: Install from source and run
+        shell: bash -el {0}
+        run: |
+          pip install .
+          cd /tmp && wipertools --version && wipertools fastqscatter --version
+
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v3
         with:

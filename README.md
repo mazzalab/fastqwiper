@@ -19,6 +19,12 @@ conda activate wipertools
 wipertools --help
 ```
 
+From the source code:
+
+```
+pip install git+https://github.com/mazzalab/fastqwiper.git
+```
+
 As a container:
 
 ```
