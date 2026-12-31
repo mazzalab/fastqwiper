@@ -228,3 +228,22 @@ def test_check_malformed_qual_line(fw, fw_bad_fastq):
     fw.read_next_line(fw_bad_fastq, 100)
 
     assert fw.check_qual_line(fw.read_next_line(fw_bad_fastq, 100)) == ""
+
+
+@pytest.mark.parametrize("quality", ["IIIIIIII", "@IIIIIII"])
+@pytest.mark.parametrize("missing_line", [40, 41, 42, 43], ids=["header", "seq", "plus", "qual"])
+def test_only_the_damaged_read_is_lost(tmp_path, fw_parser, quality, missing_line):
+    lines = [line for i in range(100) for line in (f"@read{i}", "ACGTACGT", "+", quality)]
+    del lines[missing_line]  # a line of read10
+    fastq = tmp_path / "damaged.fastq"
+    fastq.write_text("".join(line + "\n" for line in lines))
+    fw_parser.fastq_in = str(fastq)
+    fw_parser.fastq_out = str(tmp_path / "wiped.fastq")
+    fw_parser.report = str(tmp_path / "report")
+
+    FastqWiper().run(fw_parser)
+
+    wiped = (tmp_path / "wiped.fastq").read_text().splitlines()
+    assert wiped[0::4] == [f"@read{i}" for i in range(100) if i != 10]
+    assert set(wiped[1::4]) == {"ACGTACGT"} and set(wiped[3::4]) == {quality}
+
